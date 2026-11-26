@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "road-to-1000-shell-";
-const CACHE_NAME = CACHE_PREFIX + "v1";
+const CACHE_NAME = CACHE_PREFIX + "v2";
 const SHELL = new URL("/", self.location.origin).href;
 const APP_ASSETS = new Set([
   "/",
@@ -13,7 +13,8 @@ const APP_ASSETS = new Set([
   "/icons/app-192.png",
   "/icons/app-512.png",
   "/icons/app-maskable-512.png",
-  "/icons/apple-touch-icon.png"
+  "/icons/apple-touch-icon.png",
+  "/icons/google-sign-in.png"
 ]);
 const SDK_ASSETS = new Set([
   "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js",

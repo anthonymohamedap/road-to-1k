@@ -32,6 +32,8 @@ nav a[aria-current="page"]{color:var(--ink);border-top-color:var(--accent)}
 nav a:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .num{font-variant-numeric:tabular-nums}
 .tracker-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.tracker-account{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tracker-account button{min-height:42px}
 .tracker-header button,.install-app button{padding:0 14px}
 .install-app{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .entry .install-app{margin:12px 0 0}
@@ -116,6 +118,10 @@ svg{display:block;width:100%;height:auto}
 .onboard p{margin:0}
 .onboard form{display:grid;gap:12px;margin-top:4px}
 .onboard summary{color:var(--accent-2);cursor:pointer;padding:6px 0}
+.google-signin{align-self:flex-start;display:flex;align-items:center;min-height:48px;border:0;background:transparent;padding:0}
+.google-signin img{display:block;width:180px;height:40px;max-width:100%;object-fit:contain}
+.google-signin[hidden]{display:none}
+.tracker-header .account-feedback{flex-basis:100%}
 .onboard input{background:var(--bg);border-color:#625b55}
 .onboard label,.onboard .hint{color:#beb6ae}
 .onboard .secondary{border-color:transparent;padding:6px 0;align-self:flex-start;min-height:36px;background:transparent;text-align:left;color:var(--accent-2);text-decoration:underline;text-underline-offset:3px}
@@ -133,7 +139,11 @@ svg{display:block;width:100%;height:auto}
 <main id="main" class="entry">
   <header class="tracker-header">
     <h1>Road to <em>1000</em>.</h1>
-    <button id="signout" type="button" hidden>Sign out</button>
+    <div class="tracker-account">
+      <button id="link-google" type="button" hidden>Connect Google</button>
+      <button id="signout" type="button" hidden>Sign out</button>
+    </div>
+    <p id="account-feedback" class="note account-feedback" role="status" aria-live="polite" hidden></p>
   </header>
 
   <section id="auth" class="welcome" aria-labelledby="h-auth">
@@ -143,12 +153,18 @@ svg{display:block;width:100%;height:auto}
     </div>
     <div class="onboard">
       <h2 id="h-auth">Sign in</h2>
-      <p class="hint" id="auth-help">Get an email link to join the crew or sign back in.</p>
-      <form id="auth-form">
-        <label for="auth-email">Email address</label>
-        <input id="auth-email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required>
-        <button class="primary" id="auth-send" type="submit" disabled>Send sign-in link</button>
-      </form>
+      <p class="hint" id="auth-help">Already have a logbook? Use the same email address.</p>
+      <button class="google-signin" id="auth-google" type="button" aria-label="Sign in with Google" disabled>
+        <img src="/icons/google-sign-in.png" alt="" width="180" height="40">
+      </button>
+      <details id="auth-email-options">
+        <summary id="auth-email-summary">Use an email link</summary>
+        <form id="auth-form">
+          <label for="auth-email">Email address</label>
+          <input id="auth-email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required>
+          <button class="primary" id="auth-send" type="submit" disabled>Send sign-in link</button>
+        </form>
+      </details>
       <button class="secondary" id="auth-reset" type="button" hidden>Request a new link</button>
       <details id="auth-link-fallback" hidden>
         <summary>Open an email link here</summary>
@@ -905,7 +921,13 @@ svg{display:block;width:100%;height:auto}
     $("who-save").disabled = !ready || session.changes.length > 0 || session.signingOut;
     $("who-signout").disabled = !!(session && session.signingOut);
     $("navigation").hidden = !dashboard;
-    $("signout").disabled = !!(session && session.signingOut);
+    $("link-google").hidden = !dashboard || !canLinkGoogle(session);
+    $("link-google").disabled = !canSync(session) || !!(session && (session.signingOut || session.linkingGoogle));
+    $("signout").disabled = !!(session && (session.signingOut || session.linkingGoogle));
+    var feedback = $("account-feedback");
+    var message = (session && session.accountMessage) || "";
+    feedback.hidden = !dashboard || !message;
+    if (feedback.textContent !== message) feedback.textContent = message;
     $("retry-save").hidden = !(session && session.saveError);
     $("reload-tracker").hidden = !(session && session.loadError);
     $("connection-signout").hidden = !session || ready;
@@ -989,6 +1011,28 @@ svg{display:block;width:100%;height:auto}
     }
   }
 
+  function canLinkGoogle(s){
+    return !!(s && s.user && s.user.emailVerified && Array.isArray(s.user.providerData) &&
+      !s.user.providerData.some(function(provider){ return provider.providerId === "google.com"; }));
+  }
+
+  function googleSignInError(error){
+    switch (error.code){
+      case "auth/account-exists-with-different-credential":
+        return "This email already has a tracker account. Use its email link once, then choose Connect Google in the tracker.";
+      case "auth/popup-blocked":
+      case "auth/operation-not-supported-in-this-environment":
+        return "This browser blocked Google sign-in. Allow pop-ups and try again, or use an email link.";
+      case "auth/popup-closed-by-user":
+      case "auth/cancelled-popup-request":
+        return "Google sign-in was cancelled.";
+      case "auth/network-request-failed":
+        return "Could not reach Google. Check your connection and try again.";
+      default:
+        return "Google sign-in is unavailable. Try again or use an email link.";
+    }
+  }
+
   function start(){
     var cfg = window.FIREBASE_CONFIG;
     if (!window.firebase || !cfg || !cfg.apiKey || cfg.apiKey.indexOf("PASTE") === 0){
@@ -1012,13 +1056,13 @@ svg{display:block;width:100%;height:auto}
       }
     }
     window.addEventListener("online", function(){
-      if (!session) return;
+      if (!session){ updateAuthForm(); return; }
       retrySync(session);
       flush(session);
       render();
     });
     window.addEventListener("offline", function(){
-      if (!session) return;
+      if (!session){ updateAuthForm(); return; }
       showOfflineHistory(session);
       proceedWithSignOut(session);
       render();
@@ -1028,19 +1072,77 @@ svg{display:block;width:100%;height:auto}
     var openedEmailLink = !!confirmLink;
     var authPending = false, authReady = false, sent = false, resendAt = 0;
     var emailInput = $("auth-email"), sendButton = $("auth-send");
+    var googleButton = $("auth-google"), emailOptions = $("auth-email-options");
 
     function updateAuthForm(){
       var wait = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
       $("h-auth").textContent = confirmLink ? "Confirm your email" : sent ? "Check your inbox" : "Sign in";
-      $("auth-help").textContent = confirmLink ? "Use the email address that received this link." : sent ? "Open the link on this device. If you switched devices, enter your email there to confirm." : "Get an email link to join the crew or sign back in.";
+      $("auth-help").textContent = offline() ? "Connect to the internet to sign in."
+        : confirmLink ? "Use the email address that received this link."
+        : sent ? "Open the link on this device. If you switched devices, enter your email there to confirm."
+        : "Already have a logbook? Use the same email address.";
       $("auth-reset").hidden = !confirmLink || authPending;
+      $("auth-email-summary").hidden = !!confirmLink;
+      if (confirmLink) emailOptions.open = true;
+      googleButton.hidden = !!confirmLink;
+      googleButton.disabled = !authReady || authPending || !!offline();
       var installed = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
         (window.navigator && window.navigator.standalone === true);
       $("auth-link-fallback").hidden = !authReady || !!confirmLink || authPending || !installed;
       emailInput.disabled = authPending;
-      sendButton.disabled = authPending || !authReady || (!confirmLink && wait > 0);
+      sendButton.disabled = authPending || !authReady || !!offline() || (!confirmLink && wait > 0);
       sendButton.textContent = authPending ? (confirmLink ? "Signing in…" : "Sending…") : confirmLink ? "Confirm email" : wait ? "Send again in " + wait + "s" : sent ? "Resend sign-in link" : "Send sign-in link";
     }
+
+    googleButton.addEventListener("click", async function(){
+      if (googleButton.disabled || confirmLink || session) return;
+      authPending = true;
+      authMessage("Opening Google sign-in…");
+      updateAuthForm();
+      try {
+        await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+        sent = false;
+        authMessage("");
+      } catch (error) {
+        var cancelled = error.code === "auth/popup-closed-by-user" || error.code === "auth/cancelled-popup-request";
+        authMessage(googleSignInError(error), !cancelled);
+        if (!cancelled){
+          emailOptions.open = true;
+          var email = error.email || (error.customData && error.customData.email);
+          if (error.code === "auth/account-exists-with-different-credential" && email) emailInput.value = email;
+        }
+      } finally {
+        authPending = false;
+        updateAuthForm();
+      }
+    });
+
+    $("link-google").addEventListener("click", async function(){
+      var s = session, user = auth.currentUser;
+      if (!canLinkGoogle(s) || !canSync(s) || !user || user.uid !== s.uid || s.signingOut || s.linkingGoogle) return;
+      var scope = s.scope;
+      s.linkingGoogle = true;
+      s.accountMessage = "Choose the Google account you want to use for this logbook.";
+      render();
+      try {
+        var provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        var result = await user.linkWithPopup(provider);
+        if (session !== s || s.scope !== scope) return;
+        s.user = result.user;
+        s.accountMessage = "Google is connected to this logbook.";
+      } catch (error) {
+        if (session !== s || s.scope !== scope) return;
+        s.accountMessage = error.code === "auth/credential-already-in-use" || error.code === "auth/email-already-in-use"
+          ? "That Google account is already linked to another logbook. Choose a different Google account."
+          : googleSignInError(error);
+      } finally {
+        if (session === s && s.scope === scope){
+          s.linkingGoogle = false;
+          render();
+        }
+      }
+    });
 
     function clearLink(){
       if (!confirmLink) return;
@@ -1154,7 +1256,11 @@ svg{display:block;width:100%;height:auto}
     $("retry-sync").addEventListener("click", function(){ retrySync(session); });
 
     function observeUser(u){
-      if (session && u && session.uid === u.uid) return;
+      if (session && u && session.uid === u.uid){
+        session.user = u;
+        render();
+        return;
+      }
       if (session){
         session.unsubscribe();
         clearTimeout(session.timer);
@@ -1176,6 +1282,9 @@ svg{display:block;width:100%;height:auto}
       var s = pendingSessions.get(u.uid) || { uid: u.uid, auth: auth, ref: collection.doc(u.uid), changes: [], localWrites: 0 };
       var scope = {};
       s.scope = scope;
+      s.user = u;
+      s.linkingGoogle = false;
+      s.accountMessage = "";
       s.ready = false;
       s.remoteReady = false;
       s.loadError = false;

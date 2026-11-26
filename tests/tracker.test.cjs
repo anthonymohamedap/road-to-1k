@@ -239,6 +239,8 @@ function memoryOutbox(writerId = 'test-device') {
 function openTab(store, {
   sendSignInLinkToEmail,
   signInWithEmailLink,
+  signInWithPopup,
+  linkWithPopup,
   href = 'https://tracker.test/',
   outbox,
   online = true,
@@ -278,20 +280,42 @@ function openTab(store, {
   const intervals = [];
   const location = new URL(href);
   const history = { replaceState(state, title, url) { location.href = new URL(url, location).href; } };
+  function emitUser(user) {
+    auth.currentUser = user;
+    authChanged(user);
+  }
   const auth = {
+    currentUser: null,
     isSignInWithEmailLink(url) {
       const { searchParams } = new URL(url);
       return searchParams.get('mode') === 'signIn' && searchParams.has('oobCode');
     },
     onAuthStateChanged(callback) { authChanged = callback; },
     sendSignInLinkToEmail,
-    signInWithEmailLink,
+    async signInWithEmailLink(email, link) {
+      const result = await signInWithEmailLink(email, link);
+      emitUser(result.user);
+      return result;
+    },
+    async signInWithPopup(provider) {
+      const result = await signInWithPopup(provider);
+      emitUser(result.user);
+      return result;
+    },
     async signOut() {
       signOutCount++;
-      authChanged(null);
+      emitUser(null);
     },
   };
+  class GoogleAuthProvider {
+    constructor() { this.providerId = 'google.com'; }
+    setCustomParameters(parameters) {
+      this.parameters = parameters;
+      return this;
+    }
+  }
   const firebase = { initializeApp() {}, auth: () => auth, firestore: () => db };
+  firebase.auth.GoogleAuthProvider = GoogleAuthProvider;
   const stored = new Map();
   const localStorage = {
     getItem: key => stored.get(key) ?? null,
@@ -327,7 +351,13 @@ function openTab(store, {
   });
 
   return {
-    prepareSignIn() { authChanged(null); },
+    prepareSignIn() { emitUser(null); },
+    clickGoogle() { element('auth-google').click(); },
+    googleDisabled: () => element('auth-google').disabled,
+    emailOptionsOpen: () => !!element('auth-email-options').open,
+    clickLinkGoogle() { element('link-google').click(); },
+    linkGoogleVisible: () => !element('link-google').hidden,
+    activeUid: () => auth.currentUser?.uid,
     submitEmail(email) {
       element('auth-email').value = email;
       element('auth-form').dispatch('submit');
@@ -347,7 +377,23 @@ function openTab(store, {
       element('who-form').dispatch('submit');
     },
     visiblePages: () => sections.filter(section => !section.hidden).map(section => section.getAttribute('data-page')),
-    signIn(uid) { authChanged({ uid, email: uid + '@example.test' }); },
+    signIn(uid, properties = {}) {
+      const user = {
+        uid,
+        email: uid + '@example.test',
+        emailVerified: true,
+        providerData: [{ providerId: 'password' }],
+        ...properties,
+      };
+      if (linkWithPopup) {
+        user.linkWithPopup = async provider => {
+          const result = await linkWithPopup(provider, user);
+          Object.assign(user, result.user);
+          return result;
+        };
+      }
+      emitUser(user);
+    },
     signOut() { element('signout').click(); },
     signOutCount: () => signOutCount,
     snapshot: db.emitSnapshot,
@@ -389,6 +435,98 @@ test('keeps saved sets when the user logs immediately after signing in', async (
   assert.deepEqual(store.day('a'), [7, 4]);
   assert.deepEqual(store.day('a', previousDay), [5]);
   assert.equal(tab.total(), 11);
+});
+
+test('one Google sign-in opens the existing account and its recorded sets', async () => {
+  const store = memoryFirestore({ a: { name: 'A', days: { [today]: [7, 4] } } });
+  const popupProviders = [];
+  let authorize;
+  const tab = openTab(store, {
+    signInWithPopup(provider) {
+      popupProviders.push(provider.providerId);
+      return new Promise(resolve => { authorize = resolve; });
+    },
+  });
+  tab.prepareSignIn();
+  assert.equal(tab.emailOptionsOpen(), false);
+  tab.clickGoogle();
+  assert.equal(tab.googleDisabled(), true);
+  tab.clickGoogle();
+  assert.deepEqual(popupProviders, ['google.com']);
+  authorize({ user: { uid: 'a', email: 'a@example.test', providerData: [{ providerId: 'google.com' }] } });
+  await settle();
+  tab.snapshot(false);
+  assert.equal(tab.activeUid(), 'a');
+  assert.equal(tab.profileVisible(), false);
+  assert.deepEqual(tab.visiblePages(), ['today']);
+  assert.equal(tab.total(), 11);
+  assert.deepEqual(store.writes, []);
+});
+
+test('opens the email sign-in option when a Google popup is blocked', async () => {
+  const sent = [];
+  const tab = openTab(memoryFirestore({}), {
+    async signInWithPopup() {
+      throw Object.assign(new Error('Popup blocked'), { code: 'auth/popup-blocked' });
+    },
+    async sendSignInLinkToEmail(email) { sent.push(email); },
+  });
+  tab.prepareSignIn();
+  tab.clickGoogle();
+  await settle();
+  assert.equal(tab.emailOptionsOpen(), true);
+  assert.match(tab.authMessage(), /Google|pop.?up/i);
+  assert.deepEqual(tab.visiblePages(), []);
+  tab.submitEmail('a@example.test');
+  await settle();
+  assert.deepEqual(sent, ['a@example.test']);
+});
+
+test('linking Google to the signed-in email account keeps its UID and sets', async () => {
+  const store = memoryFirestore({ a: { name: 'A', days: { [today]: [7] } } });
+  const links = [];
+  const tab = openTab(store, {
+    async linkWithPopup(provider, user) {
+      assert.equal(provider.parameters.prompt, 'select_account');
+      links.push({ provider: provider.providerId, uid: user.uid });
+      return { user: { uid: user.uid, providerData: [...user.providerData, { providerId: 'google.com' }] } };
+    },
+  });
+  tab.signIn('a');
+  tab.snapshot(false);
+  assert.equal(tab.linkGoogleVisible(), true);
+  tab.clickLinkGoogle();
+  await settle();
+  assert.deepEqual(links, [{ provider: 'google.com', uid: 'a' }]);
+  assert.equal(tab.activeUid(), 'a');
+  assert.equal(tab.total(), 7);
+  assert.equal(tab.linkGoogleVisible(), false);
+  assert.deepEqual(store.writes, []);
+  tab.setButton(4).click();
+  await settle();
+  assert.deepEqual(store.day('a'), [7, 4]);
+});
+
+test('a Google credential already in use leaves both accounts and their sets intact', async () => {
+  const store = memoryFirestore({
+    a: { name: 'A', days: { [today]: [7] } },
+    b: { name: 'B', days: { [today]: [9] } },
+  });
+  const tab = openTab(store, {
+    async linkWithPopup() {
+      throw Object.assign(new Error('Credential already in use'), { code: 'auth/credential-already-in-use' });
+    },
+  });
+  tab.signIn('a');
+  tab.snapshot(false);
+  tab.clickLinkGoogle();
+  await settle();
+  assert.equal(tab.activeUid(), 'a');
+  assert.equal(tab.total(), 7);
+  assert.equal(tab.linkGoogleVisible(), true);
+  assert.deepEqual(store.day('a'), [7]);
+  assert.deepEqual(store.day('b'), [9]);
+  assert.deepEqual(store.writes, []);
 });
 
 test('blocks duplicate sign-in requests in flight and explains an unauthorized domain', async () => {
