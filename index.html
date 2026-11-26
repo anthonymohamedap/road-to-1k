@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#080808">
 <title>Road to 1000 HSPU</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/tracker-progress.css">
+<script src="/pwa.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -27,7 +32,10 @@ nav a[aria-current="page"]{color:var(--ink);border-top-color:var(--accent)}
 nav a:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .num{font-variant-numeric:tabular-nums}
 .tracker-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.tracker-header button{padding:0 14px}
+.tracker-header button,.install-app button{padding:0 14px}
+.install-app{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.entry .install-app{margin:12px 0 0}
+#sync-message{margin:0}
 header h1{font-family:var(--display);font-weight:400;font-size:44px;line-height:.92;margin:0;text-transform:uppercase;text-wrap:balance}
 header h1 em{font-style:normal;color:var(--accent)}
 header p{margin:10px 0 0;color:var(--muted);max-width:40ch}
@@ -107,6 +115,7 @@ svg{display:block;width:100%;height:auto}
 .onboard h2{font-size:clamp(30px,4vw,42px)}
 .onboard p{margin:0}
 .onboard form{display:grid;gap:12px;margin-top:4px}
+.onboard summary{color:var(--accent-2);cursor:pointer;padding:6px 0}
 .onboard input{background:var(--bg);border-color:#625b55}
 .onboard label,.onboard .hint{color:#beb6ae}
 .onboard .secondary{border-color:transparent;padding:6px 0;align-self:flex-start;min-height:36px;background:transparent;text-align:left;color:var(--accent-2);text-decoration:underline;text-underline-offset:3px}
@@ -141,6 +150,15 @@ svg{display:block;width:100%;height:auto}
         <button class="primary" id="auth-send" type="submit" disabled>Send sign-in link</button>
       </form>
       <button class="secondary" id="auth-reset" type="button" hidden>Request a new link</button>
+      <details id="auth-link-fallback" hidden>
+        <summary>Open an email link here</summary>
+        <p class="hint">If your email opened the link in a browser, copy it and paste it here.</p>
+        <form id="auth-link-form">
+          <label for="auth-link">Sign-in link</label>
+          <input id="auth-link" type="url" autocomplete="off" required>
+          <button class="primary" type="submit">Use sign-in link</button>
+        </form>
+      </details>
       <p id="auth-msg" class="note" role="status" aria-live="polite" aria-atomic="true">Connecting to sign-in…</p>
       <noscript><p class="note err">Enable JavaScript to sign in and use the tracker.</p></noscript>
     </div>
@@ -161,10 +179,14 @@ svg{display:block;width:100%;height:auto}
     <button id="reload-tracker" type="button" hidden>Reload tracker</button>
     <button id="connection-signout" type="button" hidden>Use a different account</button>
   </div>
+  <div id="sync-state" class="save-state" hidden>
+    <p id="sync-message" class="note" role="status" aria-live="polite"></p>
+    <button id="retry-sync" type="button" hidden>Sync sets</button>
+  </div>
 
   <section data-page="today" hidden aria-labelledby="h-today">
     <div class="head">
-      <h2 id="h-today">The day.</h2>
+      <h2 id="h-today" tabindex="-1">The day.</h2>
       <input class="daypick" id="daypick" type="date" aria-label="Day you are logging">
     </div>
     <div class="big num"><b id="total">0</b><span>/ 1000</span></div>
@@ -196,11 +218,11 @@ svg{display:block;width:100%;height:auto}
       <label for="p-from">Start<input id="p-from" type="time"></label>
       <label for="p-to">Finish<input id="p-to" type="time"></label>
     </div>
-    <div class="tiles num">
+    <div id="plan-remaining"></div>
+    <div class="tiles num" style="grid-template-columns:repeat(3,1fr)">
       <div id="t-pace"><b id="pl-pace">–</b><small id="pl-pacel">pace</small></div>
       <div><b id="pl-hour">–</b><small>reps / hour needed</small></div>
       <div><b id="pl-every">–</b><small>between sets</small></div>
-      <div><b id="pl-sets">–</b><small>sets left to target</small></div>
     </div>
     <p class="hint" id="pl-note"></p>
   </section>
@@ -212,8 +234,8 @@ svg{display:block;width:100%;height:auto}
 
   <section data-page="progress" hidden aria-labelledby="h-prog">
     <h2 id="h-prog">Progress.</h2>
-    <div class="tiles num">
-      <div><b id="g-best">0</b><small id="g-bestl">best day</small></div>
+    <div id="training-progress"></div>
+    <div class="tiles num" style="grid-template-columns:repeat(3,1fr)">
       <div><b id="g-set">0</b><small>best set</small></div>
       <div><b id="g-all">0</b><small>all-time reps</small></div>
       <div><b id="g-days">0</b><small>days trained</small></div>
@@ -233,25 +255,42 @@ svg{display:block;width:100%;height:auto}
     </div>
     <div class="road" id="road"><p class="hint">Pick the day you want to attempt 1000. You get a ramp of best-day targets from where you are now.</p></div>
   </section>
+  <div class="install-app">
+    <button id="pwa-install" type="button" hidden>Install app</button>
+    <p id="pwa-install-help" class="hint" role="status" hidden>In Safari, tap Share and choose Add to Home Screen.</p>
+  </div>
 </main>
 <nav id="navigation" aria-label="Pages" hidden><div>
   <a href="#today">Today</a><a href="#plan">Plan</a><a href="#crew">Crew</a><a href="#progress">Progress</a>
 </div></nav>
 
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" crossorigin="anonymous"></script>
 <script src="firebase-config.js"></script>
+<script src="/tracker-outbox.js"></script>
+<script src="/tracker-progress.js"></script>
 <script>
 (function(){
   var GOAL = 1000;
   var fdb = null, myId = null, writable = false, session = null;
   var pendingSessions = new Map();
+  var outboxReady = null, outboxChannel = null, pendingLocalWrites = 0;
   var logs = {};                         // uid -> {days}
   var mine = { days: {}, plan: {}, last: null };
   var names = {};
   var viewDay = null;
   var $ = function(id){ return document.getElementById(id); };
+  var trainingProgress = window.TrackerProgress && window.TrackerProgress.create({
+    progress: $("training-progress"),
+    plan: $("plan-remaining"),
+    onOpenDay: function(day){
+      viewDay = day;
+      location.hash = "#today";
+      route();
+      $("h-today").focus();
+    }
+  });
 
   function pad2(n){ return (n < 10 ? "0" : "") + n; }
   function key(d){ return d.getFullYear() + "-" + pad2(d.getMonth()+1) + "-" + pad2(d.getDate()); }
@@ -367,8 +406,9 @@ svg{display:block;width:100%;height:auto}
 
     var off = !writable;
     Array.prototype.forEach.call(document.querySelectorAll("#pad button"), function(b){ b.disabled = off; });
-    ["logcustom","custom","p-target","p-from","p-to","p-attempt"].forEach(function(id){ $(id).disabled = off; });
-    $("undo").disabled = off || n === 0 || session.changes.length > 0;
+    ["logcustom","custom"].forEach(function(id){ $(id).disabled = off; });
+    ["p-target","p-from","p-to","p-attempt"].forEach(function(id){ $(id).disabled = off || !canSync(session); });
+    $("undo").disabled = off || n === 0 || !canUndo(session);
     $("daypick").max = t;
     if ($("daypick").value !== viewDay) $("daypick").value = viewDay;
 
@@ -378,7 +418,9 @@ svg{display:block;width:100%;height:auto}
     if (a !== $("p-to")) $("p-to").value = p.to || "22:00";
     if (a !== $("p-attempt")){ $("p-attempt").value = p.attempt || ""; $("p-attempt").min = addDays(t, 1); }
 
-    renderPace(); renderCrew(); renderProgress(); renderRoad();
+    var setsRemaining = renderPace();
+    if (trainingProgress) trainingProgress.render({ days: mine.days, selectedDay: viewDay, today: t, target: dayTarget(), setsRemaining: setsRemaining, accountId: myId });
+    renderCrew(); renderProgress(); renderRoad();
   }
 
   function renderPace(){
@@ -386,9 +428,8 @@ svg{display:block;width:100%;height:auto}
     var T = dayTarget(), from = mins(mine.plan.from || "08:00"), to = mins(mine.plan.to || "22:00");
     var d = new Date(), now = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
     var left = Math.max(0, T - total), tile = $("t-pace"), note = "";
-    var avg = sets.length ? total / sets.length : (allAvg(mine.days) || 5);
+    var avg = (sets.length && total ? total / sets.length : allAvg(mine.days)) || 5;
     var setsLeft = left ? Math.ceil(left / avg) : 0;
-    $("pl-sets").textContent = left ? setsLeft : "0";
     tile.className = "";
     var every = null;
     if (to <= from){
@@ -432,6 +473,7 @@ svg{display:block;width:100%;height:auto}
       $("resttime").textContent = "–:––";
       $("restnote").textContent = "Log a set to start the rest clock.";
     }
+    return setsLeft;
   }
 
   function renderCrew(){
@@ -463,10 +505,8 @@ svg{display:block;width:100%;height:auto}
 
   function cum(a){ var s = 0; return a.map(function(v){ s += v; return s; }); }
   function renderProgress(){
-    var days = mine.days, best = bestOf(days), bs = 0, all = 0, trained = 0;
+    var days = mine.days, bs = 0, all = 0, trained = 0;
     Object.keys(days).forEach(function(k){ var t = sum(days[k]); all += t; if (t > 0) trained++; days[k].forEach(function(v){ if (v > bs) bs = v; }); });
-    $("g-best").textContent = best.total;
-    $("g-bestl").textContent = best.day ? "best day, " + shortDate(best.day) : "best day";
     $("g-set").textContent = bs; $("g-all").textContent = all; $("g-days").textContent = trained;
 
     // set-by-set curve: viewed day against the best other day
@@ -540,6 +580,203 @@ svg{display:block;width:100%;height:auto}
     s.textContent = text;
     s.className = "note" + (err ? " err" : "");
   }
+
+  function offline(){ return window.navigator && window.navigator.onLine === false; }
+  function canSync(s){ return !!(s && s.remoteReady && !offline()); }
+  function canUndo(s){
+    return canSync(s) && !s.changes.length && !s.localWrites && (!s.store || (s.queueReady && !s.queued.length));
+  }
+
+  function cleanProfile(data){
+    return {
+      name: cleanName(data.name), days: cleanDays(data.days), plan: cleanPlan(data.plan),
+      last: cleanLast(data.last), setSync: data.setSync || {}
+    };
+  }
+
+  function appliedSequence(data, writer){
+    var seq = data && data.setSync && data.setSync[writer];
+    return Number.isSafeInteger(seq) && seq > 0 ? seq : 0;
+  }
+
+  function present(s){
+    if (!s.base) return;
+    var seq = s.store ? appliedSequence(s.base, s.store.writerId) : 0;
+    var days = Object.assign({}, s.base.days), last = s.base.last, amended = new Set();
+    s.pendingSets = 0;
+    s.queued.forEach(function(record){
+      if (record.seq <= seq) return;
+      if (!amended.has(record.day)){
+        amended.add(record.day);
+        days[record.day] = (days[record.day] || []).slice();
+      }
+      days[record.day].push(record.reps);
+      if (record.loggedAt !== null && (!last || record.loggedAt >= last.t)){
+        last = { day: record.day, t: record.loggedAt };
+      }
+      s.pendingSets++;
+    });
+    mine = Object.assign({}, s.base, { days: days, last: last });
+  }
+
+  function sendQueueUpdate(){
+    if (outboxChannel) outboxChannel.postMessage("change");
+  }
+
+  async function prepareOutbox(s, scope){
+    if (!outboxReady) return;
+    var local = await outboxReady;
+    if (s !== session || s.scope !== scope) return;
+    s.store = local;
+    s.localReady = true;
+    if (local){
+      try {
+        if (s.base) await local.saveProfile(s.uid, s.base);
+        else s.cachedProfile = await local.loadProfile(s.uid);
+      } catch (error) {
+        if (s === session && s.scope === scope) s.syncIssue = "Could not read or update this device’s offline history.";
+      }
+      if (s !== session || s.scope !== scope) return;
+      showOfflineHistory(s);
+      refreshQueue(s);
+    }
+    render();
+  }
+
+  function showOfflineHistory(s){
+    if (s.ready || s.accessDenied || !(offline() || s.loadTimedOut) || !s.cachedProfile || !s.cachedProfile.name) return;
+    s.base = cleanProfile(s.cachedProfile);
+    s.ready = true;
+    status("");
+    present(s);
+  }
+
+  async function saveSetLocally(s, record){
+    s.localWrites++;
+    pendingLocalWrites++;
+    render();
+    try {
+      await s.store.append(s.uid, record);
+      sendQueueUpdate();
+    } catch (error) {
+      if (s === session){
+        s.localIssue = "This set was not saved on this device. Free some storage or reconnect and try again.";
+      }
+    } finally {
+      s.localWrites--;
+      pendingLocalWrites--;
+      if (s === session){
+        refreshQueue(s);
+        proceedWithSignOut(s);
+      }
+    }
+  }
+
+  async function uploadSets(s, scope, writer, records){
+    return fdb.runTransaction(async function(transaction){
+      if (!canSync(s) || s !== session || s.scope !== scope) return;
+      var doc = await transaction.get(s.ref);
+      if (!canSync(s) || s !== session || s.scope !== scope) return;
+      var data = doc.data() || {};
+      var saved = appliedSequence(data, writer);
+      var days = {}, last = cleanLast(data.last), changes = false;
+      records.forEach(function(record){
+        if (record.seq <= saved) return;
+        var sets = days[record.day] || storedSets(data, record.day).slice();
+        sets.push(record.reps);
+        days[record.day] = sets;
+        if (record.loggedAt !== null && (!last || record.loggedAt >= last.t)){
+          last = { day: record.day, t: record.loggedAt };
+        }
+        saved = record.seq;
+        changes = true;
+      });
+      if (!changes) return data;
+      var setSync = { [writer]: saved };
+      var patch = { days: days, setSync: setSync };
+      if (last) patch.last = last;
+      transaction.set(s.ref, patch, { merge: true });
+      return Object.assign({}, data, patch, {
+        days: Object.assign({}, data.days, days),
+        setSync: Object.assign({}, data.setSync, setSync)
+      });
+    });
+  }
+
+  async function refreshQueue(s){
+    if (!s || s !== session || !s.store) return;
+    if (s.syncing){ s.queueChanged = true; return; }
+    s.syncing = true;
+    var scope = s.scope, local = s.store;
+    try {
+      // Always read the oldest persisted records first. The server's watermark
+      // makes a retry or an overlapping tab safe, even if the first commit succeeded.
+      while (s === session && s.scope === scope){
+        var queue = await local.list(s.uid);
+        if (s !== session || s.scope !== scope) return;
+        s.queued = queue;
+        s.queueReady = true;
+        present(s);
+        render();
+        if (!queue.length || !canSync(s) || s.syncIssue) break;
+        var batch = queue.slice(0, 50);
+        var committed = await uploadSets(s, scope, local.writerId, batch);
+        if (!committed) break;
+        var profile = cleanProfile(committed);
+        if (s === session && s.scope === scope){
+          if (appliedSequence(profile, local.writerId) > appliedSequence(s.base, local.writerId)){
+            s.base = profile;
+            present(s);
+          } else {
+            profile = s.base || profile;
+          }
+        }
+        await local.saveProfile(s.uid, profile);
+        for (var record of batch) await local.remove(s.uid, record.seq);
+        sendQueueUpdate();
+      }
+    } catch (error) {
+      if (s === session && s.scope === scope){
+        s.syncIssue = error.code === "permission-denied"
+          ? "Your account could not sync these sets. They are still saved on this device."
+          : "Sync paused. Your sets are still saved on this device.";
+        s.retryAt = error.code === "permission-denied" ? 0 : Date.now() + 15000;
+      }
+    } finally {
+      s.syncing = false;
+      if (s === session){
+        if (s.queueChanged){
+          s.queueChanged = false;
+          refreshQueue(s);
+        }
+        render();
+        proceedWithSignOut(s);
+      }
+    }
+  }
+
+  function retrySync(s){
+    if (!s || !canSync(s)) return;
+    s.syncIssue = "";
+    s.retryAt = 0;
+    refreshQueue(s);
+  }
+
+  function renderSync(s){
+    var text = "";
+    if (s && s.ready){
+      var pending = s.pendingSets || 0;
+      if (s.localIssue || s.syncIssue) text = s.localIssue || s.syncIssue;
+      else if (!canSync(s)) text = s.store
+        ? "Offline. New sets stay on this device until you reconnect." : "Offline. Reconnect to log a set.";
+      else if (pending) text = pending + (pending === 1 ? " set waiting to sync." : " sets waiting to sync.");
+      else if (s.localWrites) text = "Saving sets on this device…";
+    }
+    $("sync-state").hidden = !text;
+    $("retry-sync").hidden = !(s && s.syncIssue && canSync(s));
+    var message = $("sync-message");
+    if (message.textContent !== text) message.textContent = text;
+  }
   
   function enqueue(change){
     var s = session;
@@ -551,7 +788,7 @@ svg{display:block;width:100%;height:auto}
   // Queue operations for the current user and reapply each one to the latest
   // document on transaction retries. The listener renders committed data.
   async function flush(s){
-    if (s !== session || !s.ready || s.saving || s.saveError || !s.changes.length) return;
+    if (s !== session || !canSync(s) || s.saving || s.saveError || !s.changes.length) return;
     s.saving = true;
     status(s.signingOut ? "Saving your changes before signing out…" : "Saving your changes…");
     render();
@@ -586,13 +823,18 @@ svg{display:block;width:100%;height:auto}
     if (s.changes.length){ flush(s); return; }
     status(s.signingOut ? "Signing out…" : result ? "" : "This day changed on another device. Review its sets before undoing.", !s.signingOut && !result);
     render();
-    if (s.signingOut) completeSignOut(s);
+    proceedWithSignOut(s);
   }
 
   function logSet(r){
     r = Math.round(+r);
     if (!writable || !(r >= 1 && r <= 200)) return;
     var day = viewDay, loggedAt = day === today() ? Date.now() : null;
+    if (session.store){
+      session.localIssue = "";
+      saveSetLocally(session, { day: day, reps: r, loggedAt: loggedAt });
+      return;
+    }
     enqueue(function(data){
       var patch = { days: { [day]: storedSets(data, day).concat(r) } };
       var last = cleanLast(data.last);
@@ -608,7 +850,7 @@ svg{display:block;width:100%;height:auto}
 
   function undoSet(){
     var day = viewDay, visible = mine.days[day];
-    if (!writable || session.changes.length || !visible || !visible.length) return;
+    if (!writable || !canUndo(session) || !visible || !visible.length) return;
     var expectedLast = mine.last && mine.last.day === day ? mine.last.t : null;
     enqueue(function(data){
       var current = storedSets(data, day);
@@ -623,7 +865,7 @@ svg{display:block;width:100%;height:auto}
   }
 
   function setPlan(patch){
-    if (!writable) return;
+    if (!writable || !canSync(session)) return;
     enqueue(function(){ return { plan: patch }; });
   }
 
@@ -656,7 +898,7 @@ svg{display:block;width:100%;height:auto}
   function renderShell(){
     var ready = !!(session && session.ready);
     var dashboard = ready && !!mine.name;
-    writable = dashboard && !session.signingOut;
+    writable = dashboard && session.localReady && !session.signingOut && (canSync(session) || !!session.store);
     $("main").classList.toggle("entry", !dashboard);
     $("auth").hidden = !!session;
     $("who").hidden = !ready || !!mine.name;
@@ -669,6 +911,7 @@ svg{display:block;width:100%;height:auto}
     $("connection-signout").hidden = !session || ready;
     $("connection-signout").disabled = !!(session && session.signingOut);
     $("save-state").hidden = !session || ($("status").hidden && $("retry-save").hidden && $("reload-tracker").hidden);
+    renderSync(session);
 
     var h = (location.hash || "").slice(1);
     if (PAGES.indexOf(h) < 0) h = "today";
@@ -698,17 +941,23 @@ svg{display:block;width:100%;height:auto}
     var s = session;
     if (!s || s.signingOut) return;
     s.signingOut = true;
-    var waitForSave = s.ready && s.changes.length && !s.saveError;
-    status(waitForSave ? "Saving your changes before signing out…" : "Signing out…");
+    status("Finishing saves before signing out…");
+    if (canSync(s) && s.changes.length && !s.saveError) flush(s);
+    refreshQueue(s);
+    proceedWithSignOut(s);
     render();
-    if (waitForSave) flush(s);
-    else completeSignOut(s);
   }
 
-  function completeSignOut(s){
+  function proceedWithSignOut(s){
+    if (session !== s || !s.signingOut || s.leaving || s.localWrites) return;
+    if (canSync(s) && ((s.changes.length && !s.saveError) ||
+      (s.store && !s.syncIssue && (s.syncing || s.queued.length)))) return;
+    s.leaving = true;
+    var scope = s.scope;
     s.auth.signOut().catch(function(){
-      if (session !== s) return;
+      if (session !== s || s.scope !== scope) return;
       s.signingOut = false;
+      s.leaving = false;
       status("Sign-out failed. Try again.", true);
       render();
     });
@@ -747,13 +996,36 @@ svg{display:block;width:100%;height:auto}
       return;
     }
     window.addEventListener("beforeunload", function(event){
-      if (!pendingSessions.size) return;
+      if (!pendingSessions.size && !pendingLocalWrites) return;
       event.preventDefault();
       event.returnValue = true;
     });
     firebase.initializeApp(cfg);
     var auth = firebase.auth(); fdb = firebase.firestore();
+    if (window.TrackerOutbox){
+      outboxReady = window.TrackerOutbox.open().catch(function(){ return null; });
+      if (window.BroadcastChannel){
+        try {
+          outboxChannel = new window.BroadcastChannel("road-to-1000-sets");
+          outboxChannel.onmessage = function(){ refreshQueue(session); };
+        } catch (error) {}
+      }
+    }
+    window.addEventListener("online", function(){
+      if (!session) return;
+      retrySync(session);
+      flush(session);
+      render();
+    });
+    window.addEventListener("offline", function(){
+      if (!session) return;
+      showOfflineHistory(session);
+      proceedWithSignOut(session);
+      render();
+    });
+    window.addEventListener("focus", function(){ refreshQueue(session); });
     var confirmLink = auth.isSignInWithEmailLink(location.href) ? location.href : "";
+    var openedEmailLink = !!confirmLink;
     var authPending = false, authReady = false, sent = false, resendAt = 0;
     var emailInput = $("auth-email"), sendButton = $("auth-send");
 
@@ -762,6 +1034,9 @@ svg{display:block;width:100%;height:auto}
       $("h-auth").textContent = confirmLink ? "Confirm your email" : sent ? "Check your inbox" : "Sign in";
       $("auth-help").textContent = confirmLink ? "Use the email address that received this link." : sent ? "Open the link on this device. If you switched devices, enter your email there to confirm." : "Get an email link to join the crew or sign back in.";
       $("auth-reset").hidden = !confirmLink || authPending;
+      var installed = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+        (window.navigator && window.navigator.standalone === true);
+      $("auth-link-fallback").hidden = !authReady || !!confirmLink || authPending || !installed;
       emailInput.disabled = authPending;
       sendButton.disabled = authPending || !authReady || (!confirmLink && wait > 0);
       sendButton.textContent = authPending ? (confirmLink ? "Signing in…" : "Sending…") : confirmLink ? "Confirm email" : wait ? "Send again in " + wait + "s" : sent ? "Resend sign-in link" : "Send sign-in link";
@@ -770,7 +1045,10 @@ svg{display:block;width:100%;height:auto}
     function clearLink(){
       if (!confirmLink) return;
       confirmLink = "";
-      history.replaceState(null, "", location.pathname + location.hash);
+      if (openedEmailLink){
+        openedEmailLink = false;
+        history.replaceState(null, "", location.pathname + location.hash);
+      }
     }
 
     async function finish(email){
@@ -798,6 +1076,26 @@ svg{display:block;width:100%;height:auto}
       clearLink();
       store("hspuEmail", null);
       sent = false;
+      authMessage("");
+      updateAuthForm();
+      emailInput.focus();
+    });
+    $("auth-link-form").addEventListener("submit", function(event){
+      event.preventDefault();
+      if (authPending || confirmLink) return;
+      var field = $("auth-link"), candidate = field.value.trim();
+      field.value = "";
+      try {
+        var url = new URL(candidate);
+        var continuation = url.searchParams.get("continueUrl");
+        var firebaseLink = url.origin === "https://" + cfg.authDomain &&
+          continuation && new URL(continuation).origin === location.origin;
+        if ((url.origin !== location.origin && !firebaseLink) || !auth.isSignInWithEmailLink(url.href)) throw new Error();
+        confirmLink = url.href;
+      } catch (error) {
+        authMessage("Paste the full sign-in link for this tracker from your email.", true);
+        return;
+      }
       authMessage("");
       updateAuthForm();
       emailInput.focus();
@@ -853,6 +1151,7 @@ svg{display:block;width:100%;height:auto}
       flush(session);
     });
     $("reload-tracker").addEventListener("click", function(){ location.reload(); });
+    $("retry-sync").addEventListener("click", function(){ retrySync(session); });
 
     function observeUser(u){
       if (session && u && session.uid === u.uid) return;
@@ -874,23 +1173,47 @@ svg{display:block;width:100%;height:auto}
       }
       var collection = fdb.collection("logs");
       myId = u.uid;
-      var s = pendingSessions.get(u.uid) || { uid: u.uid, auth: auth, ref: collection.doc(u.uid), changes: [] };
+      var s = pendingSessions.get(u.uid) || { uid: u.uid, auth: auth, ref: collection.doc(u.uid), changes: [], localWrites: 0 };
       var scope = {};
       s.scope = scope;
       s.ready = false;
+      s.remoteReady = false;
       s.loadError = false;
+      s.loadTimedOut = false;
+      s.accessDenied = false;
       s.saveError = false;
       s.signingOut = false;
+      s.leaving = false;
+      s.base = null;
+      s.cachedProfile = null;
+      s.localReady = !outboxReady;
+      s.store = null;
+      s.queueReady = false;
+      s.queued = [];
+      s.pendingSets = 0;
+      s.syncIssue = "";
+      s.localIssue = "";
+      s.retryAt = 0;
       session = s;
       $("signout").hidden = false;
       status("Loading your tracker…");
       s.timer = setTimeout(function(){
         if (session !== s || s.scope !== scope || s.ready) return;
-        status("The tracker is taking longer to load. Check your connection.", true);
+        s.loadTimedOut = true;
+        showOfflineHistory(s);
+        if (!s.ready) status("The tracker is taking longer to load. Check your connection.", true);
         render();
       }, 10000);
       s.unsubscribe = collection.onSnapshot({ includeMetadataChanges: true }, function(snap){
-        if (session !== s || s.scope !== scope || snap.metadata.fromCache) return;
+        if (session !== s || s.scope !== scope) return;
+        if (snap.metadata.fromCache){
+          if (s.remoteReady){
+            s.remoteReady = false;
+            proceedWithSignOut(s);
+            render();
+          }
+          return;
+        }
         var next = {}, nextNames = {};
         var own = {};
         snap.forEach(function(d){
@@ -899,24 +1222,47 @@ svg{display:block;width:100%;height:auto}
           if (d.id === s.uid) own = x;
           else next[d.id] = { days: cleanDays(x.days) };
         });
-        mine = { days: cleanDays(own.days), plan: cleanPlan(own.plan), last: cleanLast(own.last), name: cleanName(own.name) };
+        var writer = s.store && s.store.writerId;
+        if (!writer || appliedSequence(own, writer) >= appliedSequence(s.base, writer)){
+          s.base = cleanProfile(own);
+          if (s.store) s.store.saveProfile(s.uid, s.base).catch(function(){});
+        }
+        present(s);
         logs = next;
         names = nextNames;
-        if (!s.ready){
+        var reconnected = !s.remoteReady;
+        s.remoteReady = true;
+        if (reconnected){
           s.ready = true;
+          s.loadError = false;
           clearTimeout(s.timer);
-          status("");
+          if (!s.saveError && !s.saving && !s.signingOut) status("");
           flush(s);
+          retrySync(s);
         }
         render();
-      }, function(){
+      }, function(error){
         if (session !== s || s.scope !== scope) return;
         clearTimeout(s.timer);
-        s.ready = false;
+        s.remoteReady = false;
+        s.loadTimedOut = true;
         s.loadError = true;
-        status("Unable to load your tracker. Check your connection and reload.", true);
+        s.accessDenied = error && (error.code === "permission-denied" || error.code === "unauthenticated");
+        if (s.accessDenied){
+          s.ready = false;
+          s.base = null;
+          mine = cleanProfile({});
+          logs = {};
+          names = {};
+          status("This account cannot access the tracker. Sign out or reload when access is restored.", true);
+        } else {
+          showOfflineHistory(s);
+          if (s.ready) status("Connection lost. Reload to try again.", true);
+          else status("Unable to load your tracker. Check your connection and reload.", true);
+        }
         render();
       });
+      prepareOutbox(s, scope);
       render();
     }
 
@@ -945,6 +1291,7 @@ svg{display:block;width:100%;height:auto}
     var t = today();
     if (t !== lastDay){ if (viewDay === lastDay) viewDay = t; lastDay = t; render(); }
     else renderPace();
+    if (session && session.retryAt && Date.now() >= session.retryAt) retrySync(session);
   }, 1000);
 })();
 </script>

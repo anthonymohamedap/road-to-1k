@@ -1,11 +1,14 @@
 # Road to 1000 HSPU
 
-Static site (one HTML file) + Firebase for login and data. No build step.
+Installable web app with Firebase for login and data. No build step.
 
 ## Files
 - `index.html` – the tracker
 - `firebase-config.js` – your Firebase web config + one-time import of earlier days per name
 - `firestore.rules` – security rules: signed-in users read everything, each person writes only their own document
+- `manifest.webmanifest`, `service-worker.js`, `pwa.js`, `icons/` – app installation and offline app shell
+- `tracker-outbox.js` – local profile cache and pending sets in IndexedDB
+- `tracker-progress.js`, `tracker-progress.css` – training calendar, weekly totals and pace targets
 
 ## Setup
 1. Create a Firebase project and add a **Web app**. Copy its config into `firebase-config.js`.
@@ -21,8 +24,9 @@ Console labels can shift between Firebase versions; the features you need are em
 - Anyone who has the URL can sign in and join the crew. To restrict it, add an email allowlist to the rules, e.g.
   `request.auth.token.email in ['a@x.com', 'b@y.com']` on both `read` and `write`.
 - Open the sign-in link from your inbox. If you switch devices or browsers, confirm the email address that received the link. The resend button waits 45 seconds after a successful request. Firebase also enforces its own [project email limits](https://firebase.google.com/docs/auth/limits).
-- Set changes are saved in Firestore transactions. Signing out normally waits for pending saves. If an account switch interrupts a save, sign back in to the same account in the same tab to resume it. Keep the tab open while changes are pending.
-- Data model: `logs/{uid}` → `{ name, days: { "YYYY-MM-DD": [reps, ...] }, plan: { target, from, to, attempt, set, base }, last: { day, t } }`.
+- Use **Install app** if your browser offers it. On iPhone, open the tracker in Safari and use **Share → Add to Home Screen**. If an email link opens in Safari instead of the installed app, copy the unredeemed link and use **Open an email link here** in the installed app.
+- Open your tracker while online at least once to make the app and your training history available offline. New sets are queued on your device per account and synced while the tracker is open and connected. Training plan edits and undo require a connection.
+- Each device records its last synced queue sequence in `setSync`, so the same queued set can be retried without writing it twice. The `logs/{uid}` fields `name`, `days`, `plan` and `last` keep their existing structure.
 
 ## Import history into an existing profile
 
@@ -34,4 +38,4 @@ The automatic import only runs during profile setup and matches by display name.
 
 ## Tests
 
-Run `node --test tests/tracker.test.cjs` with Node.js. The suite runs the browser script with local Firebase mocks.
+Run `node --test` with Node.js. The suite runs the browser script with local Firebase and offline storage mocks. Serve the repository over HTTP on localhost to check installation and offline launch in a browser.
