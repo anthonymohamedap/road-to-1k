@@ -19,13 +19,15 @@
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.4;-webkit-text-size-adjust:100%}
 main{max-width:560px;margin:0 auto;padding:20px 16px 104px;display:flex;flex-direction:column;gap:28px}
-section[hidden]{display:none}
+main[hidden],section[hidden],nav[hidden],button[hidden],div[hidden],p[hidden]{display:none}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);z-index:5}
 nav div{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
 nav a{font-family:var(--display);font-size:17px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-decoration:none;text-align:center;padding:16px 4px 18px;border-top:3px solid transparent;margin-top:-1px}
 nav a[aria-current="page"]{color:var(--ink);border-top-color:var(--accent)}
 nav a:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .num{font-variant-numeric:tabular-nums}
+.tracker-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.tracker-header button{padding:0 14px}
 header h1{font-family:var(--display);font-weight:400;font-size:44px;line-height:.92;margin:0;text-transform:uppercase;text-wrap:balance}
 header h1 em{font-style:normal;color:var(--accent)}
 header p{margin:10px 0 0;color:var(--muted);max-width:40ch}
@@ -93,32 +95,74 @@ svg{display:block;width:100%;height:auto}
 .step.done .tag{color:var(--gold);border-color:var(--gold)}
 .step.next .tag{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
 .step.steep .tag{color:var(--bad);border-color:var(--bad)}
+.entry{max-width:1080px;min-height:100svh;padding:32px 20px;justify-content:center;gap:0}
+.entry > header{display:none}
+.welcome{display:grid;grid-template-columns:1.12fr 1fr;min-width:0;border:1px solid var(--line);padding:0;gap:0}
+.welcome-brand{position:relative;isolation:isolate;overflow:hidden;padding:clamp(24px,5vw,56px);min-height:360px;display:flex;flex-direction:column;justify-content:space-between;gap:28px;background:#18100c;border-right:1px solid var(--line)}
+.welcome-brand::before{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(110deg,#18100c 10%,transparent 100%),repeating-linear-gradient(0deg,transparent 0 17px,#18100c 17px 19px),repeating-linear-gradient(90deg,transparent 0 17px,#18100c 17px 19px),linear-gradient(145deg,#241613 38%,#7d2c18 76%,var(--accent));opacity:.74}
+.welcome-brand h1{font-family:var(--display);font-size:clamp(48px,8vw,92px);font-weight:400;line-height:.98;text-transform:uppercase;margin:0}
+.welcome-brand h1 em{color:var(--accent);font-style:normal}
+.welcome-brand p{margin:0;color:#e2cdc1;max-width:38ch}
+.onboard{min-width:0;padding:clamp(24px,5vw,48px);background:var(--surface);display:flex;flex-direction:column;justify-content:center;gap:16px}
+.onboard h2{font-size:clamp(30px,4vw,42px)}
+.onboard p{margin:0}
+.onboard form{display:grid;gap:12px;margin-top:4px}
+.onboard input{background:var(--bg);border-color:#625b55}
+.onboard label,.onboard .hint{color:#beb6ae}
+.onboard .secondary{border-color:transparent;padding:6px 0;align-self:flex-start;min-height:36px;background:transparent;text-align:left;color:var(--accent-2);text-decoration:underline;text-underline-offset:3px}
+.onboard .note{overflow-wrap:anywhere}
+.onboard .note:empty{display:none}
+.profile{width:min(100%,440px);margin-inline:auto;border:1px solid var(--line)}
+.save-state{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.save-state .note{margin:0;flex:1;min-width:180px}
+.save-state button{padding:0 12px}
+@media (max-width:680px){.welcome{grid-template-columns:1fr}.welcome-brand{min-height:220px;border-right:0;border-bottom:1px solid var(--line)}.entry{padding:20px 14px}}
 @media (max-width:380px){nav a{font-size:15px}.big b{font-size:96px}.tiles{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
-<main>
-  <header>
+<main id="main" class="entry">
+  <header class="tracker-header">
     <h1>Road to <em>1000</em>.</h1>
+    <button id="signout" type="button" hidden>Sign out</button>
   </header>
 
-  <section id="auth" hidden aria-labelledby="h-auth">
-    <h2 id="h-auth">Sign in.</h2>
-    <p class="hint" id="auth-msg">Enter your email and you get a sign-in link. No password.</p>
-    <div class="row">
-      <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" aria-label="Email" style="flex:1;width:auto">
-      <button class="primary" id="auth-send" type="button">Send link</button>
+  <section id="auth" class="welcome" aria-labelledby="h-auth">
+    <div class="welcome-brand">
+      <h1>Road to<br><em>1000</em> HSPU</h1>
+      <p>Log your handstand push-up sets, track your pace and share your progress with the crew.</p>
+    </div>
+    <div class="onboard">
+      <h2 id="h-auth">Sign in</h2>
+      <p class="hint" id="auth-help">Get an email link to join the crew or sign back in.</p>
+      <form id="auth-form">
+        <label for="auth-email">Email address</label>
+        <input id="auth-email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required>
+        <button class="primary" id="auth-send" type="submit" disabled>Send sign-in link</button>
+      </form>
+      <button class="secondary" id="auth-reset" type="button" hidden>Request a new link</button>
+      <p id="auth-msg" class="note" role="status" aria-live="polite" aria-atomic="true">Connecting to sign-in…</p>
+      <noscript><p class="note err">Enable JavaScript to sign in and use the tracker.</p></noscript>
     </div>
   </section>
-  <section id="who" hidden aria-labelledby="h-who">
-    <h2 id="h-who">Your name.</h2>
-    <div class="row">
-      <input id="who-name" type="text" maxlength="24" placeholder="Name the crew sees" aria-label="Your name" style="flex:1;width:auto">
-      <button class="primary" id="who-save" type="button">Save</button>
-    </div>
+  <section id="who" class="profile onboard" hidden aria-labelledby="h-who">
+    <h2 id="h-who">Set up your profile</h2>
+    <p class="hint">Choose the name the crew will see on the leaderboard.</p>
+    <form id="who-form">
+      <label for="who-name">Display name</label>
+      <input id="who-name" type="text" autocomplete="nickname" maxlength="24" placeholder="Your name" required>
+      <button class="primary" id="who-save" type="submit">Continue to tracker</button>
+    </form>
+    <button class="secondary" id="who-signout" type="button">Use a different account</button>
   </section>
+  <div id="save-state" class="save-state" hidden>
+    <p id="status" class="note" role="status" aria-live="polite" hidden></p>
+    <button id="retry-save" type="button" hidden>Retry save</button>
+    <button id="reload-tracker" type="button" hidden>Reload tracker</button>
+    <button id="connection-signout" type="button" hidden>Use a different account</button>
+  </div>
 
-  <section data-page="today" aria-labelledby="h-today">
+  <section data-page="today" hidden aria-labelledby="h-today">
     <div class="head">
       <h2 id="h-today">The day.</h2>
       <input class="daypick" id="daypick" type="date" aria-label="Day you are logging">
@@ -135,7 +179,6 @@ svg{display:block;width:100%;height:auto}
       <div><b id="s-need">–</b><small>sets left to 1000</small></div>
     </div>
     <div class="rest num" id="rest"><b id="resttime">–:––</b><span id="restnote">Log a set to start the rest clock.</span></div>
-    <div id="status" class="note">Connecting…</div>
     <p class="hint">Tap the reps you just did to log a set.</p>
     <div class="pad" id="pad"></div>
     <div class="row">
@@ -165,7 +208,6 @@ svg{display:block;width:100%;height:auto}
   <section data-page="crew" hidden aria-labelledby="h-crew">
     <h2 id="h-crew">The crew.</h2>
     <div class="crew" id="crew"><p class="hint">Nobody has logged a set yet.</p></div>
-    <button id="signout" type="button" hidden style="align-self:flex-start;padding:0 14px">Sign out</button>
   </section>
 
   <section data-page="progress" hidden aria-labelledby="h-prog">
@@ -192,7 +234,7 @@ svg{display:block;width:100%;height:auto}
     <div class="road" id="road"><p class="hint">Pick the day you want to attempt 1000. You get a ramp of best-day targets from where you are now.</p></div>
   </section>
 </main>
-<nav aria-label="Pages"><div>
+<nav id="navigation" aria-label="Pages" hidden><div>
   <a href="#today">Today</a><a href="#plan">Plan</a><a href="#crew">Crew</a><a href="#progress">Progress</a>
 </div></nav>
 
@@ -203,12 +245,11 @@ svg{display:block;width:100%;height:auto}
 <script>
 (function(){
   var GOAL = 1000;
-  var fdb = null, myId = null, writable = false, connected = false;
+  var fdb = null, myId = null, writable = false, session = null;
+  var pendingSessions = new Map();
   var logs = {};                         // uid -> {days}
   var mine = { days: {}, plan: {}, last: null };
   var names = {};
-  var myExists = false, writing = false, failed = false;
-  var dirty = { days: {}, plan: false, last: false };
   var viewDay = null;
   var $ = function(id){ return document.getElementById(id); };
 
@@ -309,6 +350,7 @@ svg{display:block;width:100%;height:auto}
   }
 
   function render(){
+    renderShell();
     var t = today(), isToday = viewDay === t;
     var sets = mine.days[viewDay] || [], total = sum(sets), n = sets.length;
     $("h-today").textContent = isToday ? "Today." : shortDate(viewDay) + ".";
@@ -326,7 +368,7 @@ svg{display:block;width:100%;height:auto}
     var off = !writable;
     Array.prototype.forEach.call(document.querySelectorAll("#pad button"), function(b){ b.disabled = off; });
     ["logcustom","custom","p-target","p-from","p-to","p-attempt"].forEach(function(id){ $(id).disabled = off; });
-    $("undo").disabled = off || n === 0;
+    $("undo").disabled = off || n === 0 || session.changes.length > 0;
     $("daypick").max = t;
     if ($("daypick").value !== viewDay) $("daypick").value = viewDay;
 
@@ -494,43 +536,95 @@ svg{display:block;width:100%;height:auto}
 
   function status(text, err){
     var s = $("status");
-    if (!text){ s.style.display = "none"; return; }
-    s.style.display = ""; s.textContent = text; s.className = "note" + (err ? " err" : "");
+    s.hidden = !text;
+    s.textContent = text;
+    s.className = "note" + (err ? " err" : "");
   }
   
-  /* ---------- writes: one at a time, bursts collapse into the next write ---------- */
-  function hasDirty(){ return dirty.plan || dirty.last || Object.keys(dirty.days).length > 0; }
-  function flush(){
-    if (writing || !fdb || !myId || !hasDirty()) return;
-    writing = true;
-    var took = dirty; dirty = { days: {}, plan: false, last: false };
-    var body = {}, dk = Object.keys(took.days);
-    if (dk.length){ body.days = {}; dk.forEach(function(k){ body.days[k] = (mine.days[k] || []).slice(); }); }
-    if (took.plan) body.plan = JSON.parse(JSON.stringify(mine.plan));
-    if (took.last && mine.last) body.last = { day: mine.last.day, t: mine.last.t };
-    fdb.collection("logs").doc(myId).set(body, { merge: true })
-      .then(function(){ failed = false; status(""); })
-      .catch(function(){
-        dk.forEach(function(k){ dirty.days[k] = true; }); dirty.plan = dirty.plan || took.plan; dirty.last = dirty.last || took.last;
-        failed = true; status("Your last change has not been saved yet. Log or undo again to retry.", true);
-        render();
-      })
-      .then(function(){ writing = false; if (writable && !failed) flush(); });
+  function enqueue(change){
+    var s = session;
+    s.changes.push(change);
+    pendingSessions.set(s.uid, s);
+    flush(s);
   }
 
-  function changeSets(fn, stamp){
-    if (!writable || !myId) return;
-    var arr = (mine.days[viewDay] || []).slice();
-    fn(arr);
-    mine.days[viewDay] = arr; dirty.days[viewDay] = true;
-    if (stamp && viewDay === today()){ mine.last = { day: viewDay, t: Date.now() }; dirty.last = true; }
-    failed = false; render(); flush();
+  // Queue operations for the current user and reapply each one to the latest
+  // document on transaction retries. The listener renders committed data.
+  async function flush(s){
+    if (s !== session || !s.ready || s.saving || s.saveError || !s.changes.length) return;
+    s.saving = true;
+    status(s.signingOut ? "Saving your changes before signing out…" : "Saving your changes…");
+    render();
+
+    var change = s.changes[0];
+    var scope = s.scope;
+    var result;
+    try {
+      result = await fdb.runTransaction(async function(transaction){
+        if (s !== session || s.scope !== scope) return;
+        var doc = await transaction.get(s.ref);
+        if (s !== session || s.scope !== scope) return;
+        var patch = change(doc.data() || {});
+        if (patch) transaction.set(s.ref, patch, { merge: true });
+        return patch;
+      });
+    } catch (error) {
+      s.saving = false;
+      if (s !== session) return;
+      if (s.scope !== scope){ flush(s); return; }
+      s.saveError = true;
+      s.signingOut = false;
+      status(error.code === "permission-denied" ? "Your account could not save this change. Check your access and retry." : "Your changes are waiting to be saved. Check your connection and retry.", true);
+      render();
+      return;
+    }
+
+    s.saving = false;
+    if (result !== undefined) s.changes.shift();
+    if (!s.changes.length) pendingSessions.delete(s.uid);
+    if (s !== session) return;
+    if (s.changes.length){ flush(s); return; }
+    status(s.signingOut ? "Signing out…" : result ? "" : "This day changed on another device. Review its sets before undoing.", !s.signingOut && !result);
+    render();
+    if (s.signingOut) completeSignOut(s);
   }
-  function logSet(r){ r = Math.round(+r); if (!(r >= 1 && r <= 200)) return; changeSets(function(a){ a.push(r); }, true); }
+
+  function logSet(r){
+    r = Math.round(+r);
+    if (!writable || !(r >= 1 && r <= 200)) return;
+    var day = viewDay, loggedAt = day === today() ? Date.now() : null;
+    enqueue(function(data){
+      var patch = { days: { [day]: storedSets(data, day).concat(r) } };
+      var last = cleanLast(data.last);
+      if (loggedAt !== null && (!last || loggedAt >= last.t)) patch.last = { day: day, t: loggedAt };
+      return patch;
+    });
+  }
+
+  function storedSets(data, day){
+    var sets = data.days && data.days[day];
+    return Array.isArray(sets) ? sets : [];
+  }
+
+  function undoSet(){
+    var day = viewDay, visible = mine.days[day];
+    if (!writable || session.changes.length || !visible || !visible.length) return;
+    var expectedLast = mine.last && mine.last.day === day ? mine.last.t : null;
+    enqueue(function(data){
+      var current = storedSets(data, day);
+      var last = cleanLast(data.last);
+      var currentLast = last && last.day === day ? last.t : null;
+      if (currentLast !== expectedLast || current.length !== visible.length ||
+          current.some(function(reps, i){ return reps !== visible[i]; })) return null;
+      var patch = { days: { [day]: current.slice(0, -1) } };
+      if (currentLast !== null) patch.last = null;
+      return patch;
+    });
+  }
+
   function setPlan(patch){
-    if (!writable || !myId) return;
-    Object.keys(patch).forEach(function(k){ mine.plan[k] = patch[k]; });
-    dirty.plan = true; failed = false; render(); flush();
+    if (!writable) return;
+    enqueue(function(){ return { plan: patch }; });
   }
 
   var padBox = $("pad");
@@ -543,7 +637,7 @@ svg{display:block;width:100%;height:auto}
   }
   $("logcustom").addEventListener("click", function(){ var v = $("custom").value; if (!v) return; logSet(v); $("custom").value = ""; });
   $("custom").addEventListener("keydown", function(e){ if (e.key === "Enter"){ e.preventDefault(); $("logcustom").click(); } });
-  $("undo").addEventListener("click", function(){ changeSets(function(a){ a.pop(); }, false); });
+  $("undo").addEventListener("click", undoSet);
   $("daypick").addEventListener("change", function(){
     var v = this.value, t = today();
     viewDay = isDay(v) && v <= t ? v : t; render();
@@ -559,13 +653,31 @@ svg{display:block;width:100%;height:auto}
 
   viewDay = today();
   var PAGES = ["today", "plan", "crew", "progress"];
-  function route(){
+  function renderShell(){
+    var ready = !!(session && session.ready);
+    var dashboard = ready && !!mine.name;
+    writable = dashboard && !session.signingOut;
+    $("main").classList.toggle("entry", !dashboard);
+    $("auth").hidden = !!session;
+    $("who").hidden = !ready || !!mine.name;
+    $("who-save").disabled = !ready || session.changes.length > 0 || session.signingOut;
+    $("who-signout").disabled = !!(session && session.signingOut);
+    $("navigation").hidden = !dashboard;
+    $("signout").disabled = !!(session && session.signingOut);
+    $("retry-save").hidden = !(session && session.saveError);
+    $("reload-tracker").hidden = !(session && session.loadError);
+    $("connection-signout").hidden = !session || ready;
+    $("connection-signout").disabled = !!(session && session.signingOut);
+    $("save-state").hidden = !session || ($("status").hidden && $("retry-save").hidden && $("reload-tracker").hidden);
+
     var h = (location.hash || "").slice(1);
     if (PAGES.indexOf(h) < 0) h = "today";
-    Array.prototype.forEach.call(document.querySelectorAll("section[data-page]"), function(s){ s.hidden = s.getAttribute("data-page") !== h; });
+    Array.prototype.forEach.call(document.querySelectorAll("section[data-page]"), function(s){ s.hidden = !dashboard || s.getAttribute("data-page") !== h; });
     Array.prototype.forEach.call(document.querySelectorAll("nav a"), function(a){
       if (a.getAttribute("href") === "#" + h) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
+  }
+  function route(){
     render();
     window.scrollTo(0, 0);
   }
@@ -582,93 +694,247 @@ svg{display:block;width:100%;height:auto}
   }
   function cleanName(n){ return typeof n === "string" ? n.trim().slice(0, 24) : ""; }
 
+  function requestSignOut(){
+    var s = session;
+    if (!s || s.signingOut) return;
+    s.signingOut = true;
+    var waitForSave = s.ready && s.changes.length && !s.saveError;
+    status(waitForSave ? "Saving your changes before signing out…" : "Signing out…");
+    render();
+    if (waitForSave) flush(s);
+    else completeSignOut(s);
+  }
+
+  function completeSignOut(s){
+    s.auth.signOut().catch(function(){
+      if (session !== s) return;
+      s.signingOut = false;
+      status("Sign-out failed. Try again.", true);
+      render();
+    });
+  }
+
+  function authMessage(message, error){
+    var note = $("auth-msg");
+    note.textContent = message;
+    note.className = "note" + (error ? " err" : "");
+  }
+
+  function sendLinkError(error){
+    switch (error.code){
+      case "auth/unauthorized-domain":
+      case "auth/unauthorized-continue-uri":
+        return "This domain (" + location.hostname + ") is not authorized for sign-in. Ask the tracker owner to add it in Firebase.";
+      case "auth/operation-not-allowed":
+      case "auth/email-link-sign-in-disabled":
+        return "Email-link sign-in is disabled. Ask the tracker owner to enable it in Firebase.";
+      case "auth/too-many-requests":
+      case "auth/quota-exceeded":
+        return "The sign-in link limit has been reached. Use the link you already received or try again later.";
+      case "auth/network-request-failed":
+        return "Unable to reach sign-in. Check your connection and try again.";
+      case "auth/invalid-email":
+        return "Enter a valid email address.";
+      default:
+        return "The sign-in link could not be sent. Try again or contact the tracker owner.";
+    }
+  }
+
   function start(){
     var cfg = window.FIREBASE_CONFIG;
     if (!window.firebase || !cfg || !cfg.apiKey || cfg.apiKey.indexOf("PASTE") === 0){
-      status("Firebase is not set up yet. Fill in firebase-config.js (see README).", true); return;
+      authMessage("Sign-in is unavailable. Ask the tracker owner to check the Firebase setup.", true);
+      return;
     }
+    window.addEventListener("beforeunload", function(event){
+      if (!pendingSessions.size) return;
+      event.preventDefault();
+      event.returnValue = true;
+    });
     firebase.initializeApp(cfg);
     var auth = firebase.auth(); fdb = firebase.firestore();
-    var unsub = null, confirming = false, seeded = false;
+    var confirmLink = auth.isSignInWithEmailLink(location.href) ? location.href : "";
+    var authPending = false, authReady = false, sent = false, resendAt = 0;
+    var emailInput = $("auth-email"), sendButton = $("auth-send");
 
-    function finish(email){
-      auth.signInWithEmailLink(email, location.href).then(function(){
-        store("hspuEmail", null); confirming = false;
-        history.replaceState(null, "", location.pathname + location.hash);
-      }).catch(function(){
-        confirming = false;
-        $("auth-msg").textContent = "That link has expired or was already used. Send a new one.";
-      });
+    function updateAuthForm(){
+      var wait = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
+      $("h-auth").textContent = confirmLink ? "Confirm your email" : sent ? "Check your inbox" : "Sign in";
+      $("auth-help").textContent = confirmLink ? "Use the email address that received this link." : sent ? "Open the link on this device. If you switched devices, enter your email there to confirm." : "Get an email link to join the crew or sign back in.";
+      $("auth-reset").hidden = !confirmLink || authPending;
+      emailInput.disabled = authPending;
+      sendButton.disabled = authPending || !authReady || (!confirmLink && wait > 0);
+      sendButton.textContent = authPending ? (confirmLink ? "Signing in…" : "Sending…") : confirmLink ? "Confirm email" : wait ? "Send again in " + wait + "s" : sent ? "Resend sign-in link" : "Send sign-in link";
     }
-    if (auth.isSignInWithEmailLink(location.href)){
-      var saved = store("hspuEmail");
-      if (saved) finish(saved);
-      else { confirming = true; $("auth-msg").textContent = "Type your email once more to finish signing in."; $("auth-send").textContent = "Confirm"; }
-    }
-    $("auth-send").addEventListener("click", function(){
-      var email = $("auth-email").value.trim();
-      if (!/^\S+@\S+\.\S+$/.test(email)){ $("auth-msg").textContent = "Enter a valid email address."; return; }
-      if (confirming){ finish(email); return; }
-      auth.sendSignInLinkToEmail(email, { url: location.origin + location.pathname, handleCodeInApp: true }).then(function(){
-        store("hspuEmail", email);
-        $("auth-msg").textContent = "Link sent to " + email + ". Open it on this device.";
-      }).catch(function(){ $("auth-msg").textContent = "The link could not be sent. Check the address and try again."; });
-    });
-    $("auth-email").addEventListener("keydown", function(e){ if (e.key === "Enter"){ e.preventDefault(); $("auth-send").click(); } });
-    $("who-save").addEventListener("click", function(){
-      var n = cleanName($("who-name").value);
-      if (!n || !myId) return;
-      mine.name = n; names[myId] = n; $("who").hidden = true;
-      fdb.collection("logs").doc(myId).set({ name: n }, { merge: true }).then(function(){
-        // One-time import: if SEEDS has history for this name, nobody else uses the name yet,
-        // and this person has nothing logged, their history is imported.
-        var seed = window.SEEDS && window.SEEDS[n.toLowerCase()];
-        var taken = Object.keys(logs).some(function(id){ return (names[id] || "").toLowerCase() === n.toLowerCase(); });
-        var empty = !Object.keys(mine.days).some(function(k){ return mine.days[k].length; });
-        if (seed && !taken && empty){
-          var days = cleanDays(seed);
-          Object.keys(days).forEach(function(k){ mine.days[k] = days[k]; dirty.days[k] = true; });
-          flush();
-        }
-        render();
-      }).catch(function(){ status("Your name has not been saved yet. Try again.", true); $("who").hidden = false; });
-    });
-    $("signout").addEventListener("click", function(){ auth.signOut(); });
 
-    auth.onAuthStateChanged(function(u){
-      if (unsub){ unsub(); unsub = null; }
-      if (!u){
-        myId = null; writable = false; connected = false; logs = {}; names = {};
-        mine = { days: {}, plan: {}, last: null };
-        $("auth").hidden = false; $("who").hidden = true; $("signout").hidden = true;
-        status("Sign in to log sets and see the crew."); render(); return;
+    function clearLink(){
+      if (!confirmLink) return;
+      confirmLink = "";
+      history.replaceState(null, "", location.pathname + location.hash);
+    }
+
+    async function finish(email){
+      authPending = true;
+      authMessage("Confirming your sign-in link…");
+      updateAuthForm();
+      try {
+        var result = await auth.signInWithEmailLink(email, confirmLink);
+        store("hspuEmail", null);
+        clearLink();
+        sent = false;
+        authMessage("");
+        observeUser(result.user);
+      } catch (error) {
+        authMessage(error.code === "auth/network-request-failed"
+          ? "Unable to reach sign-in. Check your connection and try again."
+          : "Confirm the address that received this link, or request a new one if it has expired.", true);
+      } finally {
+        authPending = false;
+        updateAuthForm();
       }
-      myId = u.uid; writable = true;
-      $("auth").hidden = true; $("signout").hidden = false; status("Connecting…");
-      var timer = setTimeout(function(){ if (!connected) status("The tracker data can't be reached yet. Still trying."); }, 10000);
-      unsub = fdb.collection("logs").onSnapshot(function(snap){
-        var next = {}, sawMe = false;
+    }
+
+    $("auth-reset").addEventListener("click", function(){
+      clearLink();
+      store("hspuEmail", null);
+      sent = false;
+      authMessage("");
+      updateAuthForm();
+      emailInput.focus();
+    });
+    $("auth-form").addEventListener("submit", async function(event){
+      event.preventDefault();
+      if (sendButton.disabled) return;
+      var email = emailInput.value.trim();
+      if (confirmLink){ await finish(email); return; }
+      authPending = true;
+      authMessage("Sending your sign-in link…");
+      updateAuthForm();
+      try {
+        await auth.sendSignInLinkToEmail(email, { url: location.origin + location.pathname, handleCodeInApp: true });
+        store("hspuEmail", email);
+        sent = true;
+        resendAt = Date.now() + 45000;
+        authMessage("Link sent to " + email + ". Check your spam folder if it doesn’t arrive.");
+      } catch (error) {
+        authMessage(sendLinkError(error), true);
+      } finally {
+        authPending = false;
+        updateAuthForm();
+      }
+    });
+    setInterval(function(){
+      if (!session && resendAt){
+        if (Date.now() >= resendAt) resendAt = 0;
+        updateAuthForm();
+      }
+    }, 1000);
+
+    $("who-form").addEventListener("submit", function(event){
+      event.preventDefault();
+      var n = cleanName($("who-name").value);
+      if (!n || !session || !session.ready || session.signingOut || session.changes.length || mine.name) return;
+      var seed = window.SEEDS && window.SEEDS[n.toLowerCase()];
+      var taken = Object.keys(logs).some(function(id){ return (names[id] || "").toLowerCase() === n.toLowerCase(); });
+      enqueue(function(data){
+        if (cleanName(data.name)) return { name: data.name };
+        var patch = { name: n };
+        var empty = !Object.keys(data.days || {}).some(function(day){ return storedSets(data, day).length; });
+        if (seed && !taken && empty) patch.days = cleanDays(seed);
+        return patch;
+      });
+    });
+    $("signout").addEventListener("click", requestSignOut);
+    $("who-signout").addEventListener("click", requestSignOut);
+    $("connection-signout").addEventListener("click", requestSignOut);
+    $("retry-save").addEventListener("click", function(){
+      if (!session || !session.saveError) return;
+      session.saveError = false;
+      flush(session);
+    });
+    $("reload-tracker").addEventListener("click", function(){ location.reload(); });
+
+    function observeUser(u){
+      if (session && u && session.uid === u.uid) return;
+      if (session){
+        session.unsubscribe();
+        clearTimeout(session.timer);
+      }
+      session = null;
+      myId = null;
+      mine = { days: {}, plan: {}, last: null };
+      logs = {};
+      names = {};
+      viewDay = today();
+      $("who-name").value = "";
+      if (!u){
+        status("");
+        render();
+        return;
+      }
+      var collection = fdb.collection("logs");
+      myId = u.uid;
+      var s = pendingSessions.get(u.uid) || { uid: u.uid, auth: auth, ref: collection.doc(u.uid), changes: [] };
+      var scope = {};
+      s.scope = scope;
+      s.ready = false;
+      s.loadError = false;
+      s.saveError = false;
+      s.signingOut = false;
+      session = s;
+      $("signout").hidden = false;
+      status("Loading your tracker…");
+      s.timer = setTimeout(function(){
+        if (session !== s || s.scope !== scope || s.ready) return;
+        status("The tracker is taking longer to load. Check your connection.", true);
+        render();
+      }, 10000);
+      s.unsubscribe = collection.onSnapshot({ includeMetadataChanges: true }, function(snap){
+        if (session !== s || s.scope !== scope || snap.metadata.fromCache) return;
+        var next = {}, nextNames = {};
+        var own = {};
         snap.forEach(function(d){
           var x = d.data() || {};
-          if (d.id === myId){
-            sawMe = true;
-            if (!writing && !hasDirty()) mine = { days: cleanDays(x.days), plan: cleanPlan(x.plan), last: cleanLast(x.last), name: cleanName(x.name) };
-            if (mine.name) names[myId] = mine.name;
-          } else { next[d.id] = { days: cleanDays(x.days) }; names[d.id] = cleanName(x.name) || "Someone"; }
+          nextNames[d.id] = cleanName(x.name) || "Someone";
+          if (d.id === s.uid) own = x;
+          else next[d.id] = { days: cleanDays(x.days) };
         });
+        mine = { days: cleanDays(own.days), plan: cleanPlan(own.plan), last: cleanLast(own.last), name: cleanName(own.name) };
         logs = next;
-        if (!snap.metadata.fromCache){
-          connected = true; clearTimeout(timer);
-          if (!$("status").classList.contains("err")) status("");
-          $("who").hidden = !!mine.name;
+        names = nextNames;
+        if (!s.ready){
+          s.ready = true;
+          clearTimeout(s.timer);
+          status("");
+          flush(s);
         }
         render();
       }, function(){
-        clearTimeout(timer);
-        status("The tracker data is unavailable right now. Reload the page to try again.", true);
-        writable = false; render();
+        if (session !== s || s.scope !== scope) return;
+        clearTimeout(s.timer);
+        s.ready = false;
+        s.loadError = true;
+        status("Unable to load your tracker. Check your connection and reload.", true);
+        render();
       });
       render();
+    }
+
+    auth.onAuthStateChanged(function(u){
+      if (!authReady){
+        authReady = true;
+        updateAuthForm();
+        if (confirmLink){
+          var saved = store("hspuEmail");
+          if (saved){ emailInput.value = saved; finish(saved); }
+          else authMessage("");
+          return;
+        }
+        authMessage("");
+      }
+      if (!confirmLink) observeUser(u);
+    }, function(){
+      authMessage("Unable to start sign-in. Reload the page and try again.", true);
     });
   }
   start();

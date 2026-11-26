@@ -12,7 +12,7 @@ Static site (one HTML file) + Firebase for login and data. No build step.
 2. **Authentication** → Sign-in method → enable **Email/Password** and switch on **Email link (passwordless sign-in)**.
 3. **Firestore Database** → create a database (production mode) → Rules → paste `firestore.rules` → Publish.
 4. Deploy this folder to Vercel (`vercel --prod`, or import the repo). No framework, no build command.
-5. **Authentication** → Settings → Authorized domains → add your Vercel domain (and custom domain).
+5. **Authentication** → Settings → Authorized domains → add the exact host used to open the tracker. For the current production site, add `road-to-1k-omega.vercel.app` in the [Firebase project settings](https://console.firebase.google.com/project/road-to-1000-d2c10/authentication/settings). Add a custom or preview hostname separately if it should support sign-in.
 6. Open the site and sign in. Anyone who types a name that is in `SEEDS` (Anthony, Stevli, Tobi) the first time gets their earlier days imported.
 
 Console labels can shift between Firebase versions; the features you need are email link sign-in, Firestore, and authorized domains.
@@ -20,5 +20,10 @@ Console labels can shift between Firebase versions; the features you need are em
 ## Good to know
 - Anyone who has the URL can sign in and join the crew. To restrict it, add an email allowlist to the rules, e.g.
   `request.auth.token.email in ['a@x.com', 'b@y.com']` on both `read` and `write`.
-- The sign-in link has to be opened on the same device/browser where it was requested, otherwise the page asks for the email once more.
+- Open the sign-in link from your inbox. If you switch devices or browsers, confirm the email address that received the link. The resend button waits 45 seconds after a successful request. Firebase also enforces its own [project email limits](https://firebase.google.com/docs/auth/limits).
+- Set changes are saved in Firestore transactions. Signing out normally waits for pending saves. If an account switch interrupts a save, sign back in to the same account in the same tab to resume it. Keep the tab open while changes are pending.
 - Data model: `logs/{uid}` → `{ name, days: { "YYYY-MM-DD": [reps, ...] }, plan: { target, from, to, attempt, set, base }, last: { day, t } }`.
+
+## Tests
+
+Run `node --test tests/tracker.test.cjs` with Node.js. The suite runs the browser script with local Firebase mocks.

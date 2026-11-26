@@ -1,0 +1,540 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const inline = /<script>([\s\S]*?)<\/script>/.exec(html);
+const script = new vm.Script(inline[1], {
+  filename: 'index.html',
+  lineOffset: html.slice(0, inline.index).split('\n').length - 1,
+});
+const clockTime = new Date(2026, 10, 26, 12).getTime();
+const today = '2026-11-26';
+const previousDay = '2026-11-25';
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+class Element {
+  constructor() {
+    this.children = [];
+    this.events = new Map();
+    this.attributes = new Map();
+    this.style = {};
+    this.value = '';
+    this.className = '';
+    this.classList = {
+      contains: name => this.className.split(/\s+/).includes(name),
+      toggle: (name, force) => {
+        const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+        if (force) classes.add(name);
+        else classes.delete(name);
+        this.className = [...classes].join(' ');
+      },
+    };
+  }
+
+  get textContent() { return this.text; }
+  set textContent(value) {
+    this.text = String(value);
+    this.children = [];
+  }
+
+  setAttribute(name, value) { this.attributes.set(name, value); }
+  getAttribute(name) { return this.attributes.get(name); }
+  removeAttribute(name) { this.attributes.delete(name); }
+  appendChild(element) { this.children.push(element); }
+  addEventListener(name, callback) { this.events.set(name, callback); }
+  focus() {}
+
+  dispatch(name) {
+    this.events.get(name)?.call(this, { preventDefault() {} });
+  }
+
+  click() {
+    if (!this.disabled) this.dispatch('click');
+  }
+
+  getContext() {
+    return { setTransform() {}, clearRect() {}, fillRect() {}, strokeRect() {} };
+  }
+}
+
+function snapshot(uid, data) {
+  return { id: uid, exists: data !== undefined, data: () => structuredClone(data) };
+}
+
+function mergeFields(current, patch) {
+  for (const [key, value] of Object.entries(patch)) {
+    const isNonEmptyMap =
+      value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length;
+    current[key] = isNonEmptyMap
+      ? mergeFields(current[key] || {}, value)
+      : structuredClone(value);
+  }
+  return current;
+}
+
+function memoryFirestore(initialDocs) {
+  const docs = new Map(Object.entries(structuredClone(initialDocs)));
+  const versions = new Map();
+  const listeners = new Set();
+  const writes = [];
+  let nextCommitGate;
+  let nextCommitError;
+  let retries = 0;
+
+  function notify(listener, fromCache = false) {
+    const contents = JSON.stringify([...docs]);
+    if (contents === listener.lastContents && !listener.includeMetadataChanges) return;
+    listener.lastContents = contents;
+    const metadata = { fromCache, hasPendingWrites: false };
+    if (listener.uid) {
+      listener.next({ ...snapshot(listener.uid, docs.get(listener.uid)), metadata });
+      return;
+    }
+    listener.next({
+      metadata,
+      forEach: visit => docs.forEach((data, uid) => visit(snapshot(uid, data))),
+    });
+  }
+
+  function subscribe(ownListeners, uid, options, callback) {
+    const listener = {
+      uid,
+      next: typeof options === 'function' ? options : callback,
+      includeMetadataChanges: options?.includeMetadataChanges,
+    };
+    listeners.add(listener);
+    ownListeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+      ownListeners.delete(listener);
+    };
+  }
+
+  function commit(uid, patch, options) {
+    docs.set(uid, options?.merge
+      ? mergeFields(docs.get(uid) || {}, patch)
+      : structuredClone(patch));
+    versions.set(uid, (versions.get(uid) || 0) + 1);
+    writes.push(uid);
+    for (const listener of listeners) notify(listener);
+  }
+
+  return {
+    writes,
+    retries: () => retries,
+    day: (uid, day = today) => structuredClone(docs.get(uid)?.days?.[day]),
+    failNextCommit() {
+      nextCommitError = Object.assign(new Error('Connection unavailable'), { code: 'unavailable' });
+    },
+    pauseNextCommit() {
+      let release;
+      let reach;
+      const reached = new Promise(resolve => { reach = resolve; });
+      const released = new Promise(resolve => { release = resolve; });
+      nextCommitGate = { reach, released };
+      return { reached, release };
+    },
+    connect() {
+      const ownListeners = new Set();
+      return {
+        emitSnapshot: fromCache => ownListeners.forEach(listener => notify(listener, fromCache)),
+        collection: name => {
+          assert.equal(name, 'logs');
+          return {
+            onSnapshot: (...args) => subscribe(ownListeners, null, ...args),
+            doc: uid => ({
+              uid,
+              onSnapshot: (...args) => subscribe(ownListeners, uid, ...args),
+              async set(patch, options) {
+                await Promise.resolve();
+                commit(uid, patch, options);
+              },
+            }),
+          };
+        },
+        async runTransaction(apply) {
+          const gate = nextCommitGate;
+          const error = nextCommitError;
+          nextCommitGate = undefined;
+          nextCommitError = undefined;
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const reads = new Map();
+            const pending = [];
+            const result = await apply({
+              async get({ uid }) {
+                reads.set(uid, versions.get(uid) || 0);
+                const value = structuredClone(docs.get(uid));
+                return snapshot(uid, value);
+              },
+              set({ uid }, patch, options) { pending.push([uid, patch, options]); },
+            });
+            if (gate && attempt === 0) {
+              gate.reach();
+              await gate.released;
+            }
+            if (error) throw error;
+            if ([...reads].some(([uid, version]) => (versions.get(uid) || 0) !== version)) {
+              retries++;
+              continue;
+            }
+            for (const change of pending) commit(...change);
+            return result;
+          }
+          throw new Error('Too many transaction retries');
+        },
+      };
+    },
+  };
+}
+
+function openTab(store, {
+  sendSignInLinkToEmail,
+  signInWithEmailLink,
+  href = 'https://tracker.test/',
+} = {}) {
+  const elements = new Map();
+  for (const match of html.matchAll(/\bid="([^"]+)"/g)) elements.set(match[1], new Element());
+  const sections = Array.from(html.matchAll(/<section\s+data-page="([^"]+)"/g), ([, page]) => {
+    const section = new Element();
+    section.setAttribute('data-page', page);
+    return section;
+  });
+  const element = id => {
+    assert.ok(elements.has(id), `Missing element #${id}`);
+    return elements.get(id);
+  };
+  const document = {
+    getElementById: element,
+    createElement: () => new Element(),
+    createElementNS: () => new Element(),
+    querySelectorAll(selector) {
+      if (selector === '#pad button') return element('pad').children;
+      if (selector === 'section[data-page]') return sections;
+      return [];
+    },
+    documentElement: new Element(),
+  };
+  const db = store.connect();
+  let authChanged;
+  let signOutCount = 0;
+  let time = clockTime;
+  class TabDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [time])); }
+    static now() { return time; }
+  }
+  const intervals = [];
+  const location = new URL(href);
+  const history = { replaceState(state, title, url) { location.href = new URL(url, location).href; } };
+  const auth = {
+    isSignInWithEmailLink: () => location.searchParams.get('mode') === 'signIn' && location.searchParams.has('oobCode'),
+    onAuthStateChanged(callback) { authChanged = callback; },
+    sendSignInLinkToEmail,
+    signInWithEmailLink,
+    async signOut() {
+      signOutCount++;
+      authChanged(null);
+    },
+  };
+  const firebase = { initializeApp() {}, auth: () => auth, firestore: () => db };
+  const stored = new Map();
+  const localStorage = {
+    getItem: key => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, String(value)),
+    removeItem: key => stored.delete(key),
+  };
+  const window = {
+    firebase,
+    FIREBASE_CONFIG: { apiKey: 'test-key' },
+    addEventListener() {},
+    scrollTo() {},
+  };
+  script.runInNewContext({
+    Date: TabDate,
+    document,
+    firebase,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    history,
+    localStorage,
+    location,
+    window,
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    setInterval(callback) { intervals.push(callback); },
+  });
+
+  return {
+    prepareSignIn() { authChanged(null); },
+    submitEmail(email) {
+      element('auth-email').value = email;
+      element('auth-form').dispatch('submit');
+    },
+    authMessage: () => element('auth-msg').textContent,
+    authHeading: () => element('h-auth').textContent,
+    href: () => location.href,
+    advance(ms) { time += ms; intervals.forEach(callback => callback()); },
+    profileVisible: () => !element('who').hidden,
+    submitProfile(name) {
+      element('who-name').value = name;
+      element('who-form').dispatch('submit');
+    },
+    visiblePages: () => sections.filter(section => !section.hidden).map(section => section.getAttribute('data-page')),
+    signIn(uid) { authChanged({ uid, email: uid + '@example.test' }); },
+    signOut() { element('signout').click(); },
+    signOutCount: () => signOutCount,
+    snapshot: db.emitSnapshot,
+    setButton: reps => element('pad').children[reps - 1],
+    undo: () => element('undo').click(),
+    retrySave: () => element('retry-save'),
+    total: () => Number(element('total').textContent),
+  };
+}
+
+test('keeps saved sets when the user logs immediately after signing in', async () => {
+  const store = memoryFirestore({ a: { name: 'A', days: { [today]: [7], [previousDay]: [5] } } });
+  const tab = openTab(store);
+  tab.prepareSignIn();
+  assert.deepEqual(tab.visiblePages(), []);
+  tab.signIn('a');
+
+  assert.equal(tab.setButton(4).disabled, true);
+  tab.setButton(4).click();
+  tab.snapshot(true);
+  assert.equal(tab.setButton(4).disabled, true);
+  tab.setButton(4).click();
+  assert.deepEqual(store.writes, []);
+
+  tab.snapshot(false);
+  assert.deepEqual(tab.visiblePages(), ['today']);
+  assert.equal(tab.total(), 7);
+  assert.equal(tab.setButton(4).disabled, false);
+  tab.setButton(4).click();
+  await settle();
+  assert.deepEqual(store.day('a'), [7, 4]);
+  assert.deepEqual(store.day('a', previousDay), [5]);
+  assert.equal(tab.total(), 11);
+});
+
+test('blocks duplicate sign-in requests in flight and explains an unauthorized domain', async () => {
+  const store = memoryFirestore({});
+  const sent = [];
+  let rejectRequest;
+  const tab = openTab(store, {
+    sendSignInLinkToEmail(email, options) {
+      sent.push({ email, options });
+      return new Promise((resolve, reject) => { rejectRequest = reject; });
+    },
+  });
+  tab.prepareSignIn();
+
+  tab.submitEmail('member@example.test');
+  tab.submitEmail('member@example.test');
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].email, 'member@example.test');
+  assert.equal(sent[0].options.url, 'https://tracker.test/');
+  assert.equal(sent[0].options.handleCodeInApp, true);
+
+  rejectRequest(Object.assign(new Error('Unauthorized domain'), { code: 'auth/unauthorized-domain' }));
+  await settle();
+  assert.match(tab.authMessage(), /tracker\.test.*Firebase/);
+  assert.deepEqual(tab.visiblePages(), []);
+});
+
+test('waits before allowing the user to resend a sign-in link', async () => {
+  const sent = [];
+  const tab = openTab(memoryFirestore({}), {
+    async sendSignInLinkToEmail(email) { sent.push(email); },
+  });
+  tab.prepareSignIn();
+  tab.submitEmail('member@example.test');
+  await settle();
+  assert.equal(tab.authHeading(), 'Check your inbox');
+
+  tab.advance(44_999);
+  tab.submitEmail('member@example.test');
+  assert.equal(sent.length, 1);
+  tab.advance(1);
+  tab.submitEmail('member@example.test');
+  await settle();
+  assert.equal(sent.length, 2);
+});
+
+test('confirms an email link on another device and saves a missing profile without clearing history', async () => {
+  const store = memoryFirestore({ a: { days: { [today]: [7] } } });
+  const href = 'https://tracker.test/?mode=signIn&oobCode=local-code#today';
+  const tab = openTab(store, {
+    href,
+    async signInWithEmailLink(email, link) {
+      assert.equal(email, 'member@example.test');
+      assert.equal(link, href);
+      return { user: { uid: 'a', email } };
+    },
+  });
+
+  tab.prepareSignIn();
+  assert.equal(tab.authHeading(), 'Confirm your email');
+  assert.deepEqual(tab.visiblePages(), []);
+  tab.submitEmail('member@example.test');
+  await settle();
+  assert.equal(tab.href(), 'https://tracker.test/#today');
+  tab.snapshot(false);
+  assert.equal(tab.profileVisible(), true);
+  assert.deepEqual(tab.visiblePages(), []);
+  assert.equal(tab.setButton(4).disabled, true);
+
+  tab.submitProfile('A');
+  await settle();
+  assert.equal(tab.profileVisible(), false);
+  assert.deepEqual(tab.visiblePages(), ['today']);
+  assert.equal(tab.setButton(4).disabled, false);
+  assert.deepEqual(store.day('a'), [7]);
+  assert.equal(tab.total(), 7);
+});
+
+test('keeps both sets when two tabs log the same number of reps together', async () => {
+  const store = memoryFirestore({ a: { name: 'A', days: { [today]: [7] } } });
+  const first = openTab(store);
+  const second = openTab(store);
+  for (const tab of [first, second]) {
+    tab.signIn('a');
+    tab.snapshot(false);
+  }
+
+  first.setButton(4).click();
+  second.setButton(4).click();
+  await settle();
+  assert.deepEqual(store.day('a'), [7, 4, 4]);
+  assert.equal(store.retries(), 1);
+  assert.equal(first.total(), 15);
+  assert.equal(second.total(), 15);
+});
+
+test('preserves sets beyond the dashboard display limit when appending a set', async () => {
+  const previous = Array(2_001).fill(1);
+  const store = memoryFirestore({ a: { name: 'A', days: { [today]: previous } } });
+  const tab = openTab(store);
+  tab.signIn('a');
+  tab.snapshot(false);
+  tab.setButton(4).click();
+  await settle();
+  assert.deepEqual(store.day('a'), [...previous, 4]);
+});
+
+test('retries a failed save without duplicating the queued sets', async () => {
+  const store = memoryFirestore({ a: { name: 'A', days: { [today]: [7] } } });
+  const tab = openTab(store);
+  tab.signIn('a');
+  tab.snapshot(false);
+
+  store.failNextCommit();
+  tab.setButton(4).click();
+  tab.setButton(6).click();
+  await settle();
+  assert.deepEqual(store.day('a'), [7]);
+  assert.equal(tab.retrySave().hidden, false);
+
+  tab.retrySave().click();
+  await settle();
+  assert.deepEqual(store.day('a'), [7, 4, 6]);
+  assert.equal(tab.retrySave().hidden, true);
+  assert.equal(tab.total(), 17);
+});
+
+async function firstSaveIsPending(save) {
+  await Promise.race([
+    save.reached,
+    settle().then(() => assert.fail('The first save never entered a transaction')),
+  ]);
+}
+
+test('does not undo a newer set saved in another tab', async () => {
+  const store = memoryFirestore({ a: { name: 'A', days: { [today]: [7, 4] } } });
+  const first = openTab(store);
+  const second = openTab(store);
+  for (const tab of [first, second]) {
+    tab.signIn('a');
+    tab.snapshot(false);
+  }
+
+  const save = store.pauseNextCommit();
+  first.undo();
+  await firstSaveIsPending(save);
+  try {
+    second.setButton(6).click();
+    await settle();
+  } finally {
+    save.release();
+    await settle();
+  }
+  assert.deepEqual(store.day('a'), [7, 4, 6]);
+  assert.equal(first.total(), 17);
+});
+
+test('finishes the active account’s queued saves before signing out', async () => {
+  const store = memoryFirestore({ a: { name: 'A', days: { [today]: [7] } } });
+  const tab = openTab(store);
+  tab.signIn('a');
+  tab.snapshot(false);
+
+  const save = store.pauseNextCommit();
+  tab.setButton(4).click();
+  await firstSaveIsPending(save);
+  tab.setButton(6).click();
+  tab.signOut();
+
+  try {
+    assert.equal(tab.signOutCount(), 0);
+    assert.deepEqual(store.day('a'), [7]);
+  } finally {
+    save.release();
+    await settle();
+  }
+  assert.deepEqual(store.day('a'), [7, 4, 6]);
+  assert.equal(tab.signOutCount(), 1);
+
+  tab.signIn('a');
+  tab.snapshot(false);
+  assert.equal(tab.total(), 17);
+});
+
+test('keeps both accounts’ sets when another tab changes the account during a save', async () => {
+  const store = memoryFirestore({
+    a: { name: 'A', days: { [today]: [7] } },
+    b: { name: 'B', days: { [today]: [9, 2] } },
+  });
+  const tab = openTab(store);
+  tab.signIn('a');
+  tab.snapshot(false);
+
+  const save = store.pauseNextCommit();
+  tab.setButton(4).click();
+  await firstSaveIsPending(save);
+  tab.setButton(6).click();
+  tab.signIn('b');
+  tab.snapshot(false);
+
+  try {
+    assert.equal(tab.total(), 11);
+    tab.setButton(3).click();
+    await settle();
+    assert.deepEqual(store.day('b'), [9, 2, 3]);
+  } finally {
+    save.release();
+    await settle();
+  }
+  assert.deepEqual(store.day('a'), [7, 4]);
+  assert.deepEqual(store.writes, ['b', 'a']);
+  assert.deepEqual(store.day('b'), [9, 2, 3]);
+  assert.equal(tab.total(), 14);
+
+  tab.signIn('a');
+  tab.snapshot(false);
+  await settle();
+  assert.deepEqual(store.day('a'), [7, 4, 6]);
+  assert.deepEqual(store.day('b'), [9, 2, 3]);
+  assert.deepEqual(store.writes, ['b', 'a', 'a']);
+  assert.equal(tab.total(), 17);
+});
